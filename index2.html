@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>🌾 Farmer Assistant — with Disease AI</title>
+<style>
+  :root{
+    --bg1:#fef9c3; --bg2:#d9f99d; --card:#fffbea; --text:#1f2937;
+    --primary:#65a30d; --muted:#64748b; --border:#e5e7eb;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Inter,sans-serif;color:var(--text);
+       background:linear-gradient(to top,var(--bg2),var(--bg1));overflow-x:hidden}
+  .container{max-width:1100px;margin:auto;padding:20px}
+  h1,h2{margin:0 0 10px}
+  .card{background:var(--card);padding:16px;border-radius:14px;margin:16px 0;box-shadow:0 6px 16px rgba(0,0,0,.08)}
+  label{display:block;margin:6px 0 4px;font-size:14px}
+  input,select{width:100%;padding:10px;border-radius:10px;border:1px solid #cbd5e1;background:#fffbeb}
+  button{padding:10px 14px;border:none;border-radius:10px;cursor:pointer;font-weight:600}
+  .primary{background:var(--primary);color:#fff}
+  .ghost{background:#fffbeb;border:1px solid #cbd5e1}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media (max-width:720px){.row{grid-template-columns:1fr}}
+  .list-item{padding:10px;border:1px solid var(--border);border-radius:12px;background:#fffef2;margin:8px 0}
+  .pill{display:inline-block;padding:2px 8px;border:1px solid #94a3b8;border-radius:999px;font-size:12px;color:#334155;margin-right:6px}
+  .muted{color:var(--muted);font-size:12px}
+  canvas{width:100% !important;height:auto !important}
+  .crop-card{display:flex;gap:12px;align-items:center;border:1px solid var(--border);border-radius:12px;padding:10px;background:#fffef2;margin:8px 0}
+  .crop-card img{width:90px;height:68px;object-fit:cover;border-radius:10px;border:1px solid #d1d5db}
+  .score{color:#16a34a;font-weight:700}
+
+  /* Top/Chat/Weather deco */
+  #languagePopup{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:9999}
+  #languagePopup .box{background:#fff;padding:18px;border-radius:14px;width:min(92vw,420px);box-shadow:0 20px 50px rgba(0,0,0,.25)}
+  #languagePopup .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+  #langSwitch{position:fixed;top:12px;right:12px;background:#fff;border:1px solid #e5e7eb;border-radius:999px;padding:6px 10px;z-index:10}
+  #chatBtn{position:fixed;bottom:18px;right:18px;background:#22c55e;color:#fff;width:56px;height:56px;border-radius:50%;
+           display:flex;align-items:center;justify-content:center;font-size:22px;box-shadow:0 10px 20px rgba(0,0,0,.25);z-index:9998}
+  #chatWindow{position:fixed;bottom:86px;right:18px;width:320px;height:440px;background:#ffffff;border-radius:14px;
+              box-shadow:0 16px 40px rgba(0,0,0,.35);display:none;flex-direction:column;overflow:hidden;z-index:9999}
+  #chatHeader{background:var(--primary);color:#fff;padding:10px 12px;display:flex;justify-content:space-between;align-items:center}
+  #chatMessages{flex:1;padding:10px;overflow-y:auto;font-size:14px;background:#fcfde8}
+  #chatInput{display:flex;border-top:1px solid #e5e7eb}
+  #chatInput input{flex:1;border:none;padding:10px}
+  #chatInput button{background:var(--primary);color:#fff;border:none;padding:10px 12px}
+
+  .sun{position:absolute;top:48px;left:60px;width:82px;height:82px;background:radial-gradient(circle,#fde047,#facc15);border-radius:50%;
+       box-shadow:0 0 40px rgba(250,204,21,.6);animation:spin 28s linear infinite}
+  .cloud{position:absolute;top:120px;left:-180px;width:160px;height:70px;background:#fff;border-radius:50px;opacity:.9;filter:drop-shadow(0 10px 12px rgba(0,0,0,.08));
+         animation:cloud 65s linear infinite}
+  .cloud:before,.cloud:after{content:"";position:absolute;background:#fff;border-radius:50px}
+  .cloud:before{width:90px;height:90px;left:18px;top:-40px}
+  .cloud:after{width:120px;height:80px;left:60px;top:-20px}
+  @keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+  @keyframes cloud{from{left:-220px}to{left:120%}}
+
+  /* Disease UI extras */
+  .thumb{width:120px;height:90px;object-fit:cover;border-radius:12px;border:1px solid #d1d5db;background:#fff}
+  .flex{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  .bad{color:#b91c1c;font-weight:700}
+  .good{color:#166534;font-weight:700}
+  .tips{padding:10px;border:1px dashed #cbd5e1;border-radius:12px;background:#fffef8;margin-top:8px}
+  .sym-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  @media (max-width:720px){.sym-grid{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="sun"></div>
+<div class="cloud"></div>
+
+<select id="langSwitch" title="Language"></select>
+
+<div id="languagePopup" aria-modal="true" role="dialog">
+  <div class="box">
+    <h2 id="lpTitle">🌍 Select Language</h2>
+    <div class="grid">
+      <button class="ghost" onclick="chooseLang('en')">English</button>
+      <button class="ghost" onclick="chooseLang('hi')">हिन्दी</button>
+      <button class="ghost" onclick="chooseLang('mr')">मराठी</button>
+      <button class="ghost" onclick="chooseLang('pa')">ਪੰਜਾਬੀ</button>
+      <button class="ghost" onclick="chooseLang('kn')">ಕನ್ನಡ</button>
+      <button class="ghost" onclick="chooseLang('te')">తెలుగు</button>
+      <button class="ghost" onclick="chooseLang('ml')">മലയാളം</button>
+    </div>
+    <div style="margin-top:10px" class="muted" id="lpNote">You can change language later from the top-right chip.</div>
+  </div>
+</div>
+
+<div class="container">
+  <h1 id="title">🌾 Farmer Assistant</h1>
+
+  <div class="card">
+    <h2 id="weatherTitle">Weather Forecast</h2>
+    <div class="row">
+      <div>
+        <label id="cityLabel">Select City (if GPS blocked)</label>
+        <select id="citySelector"></select>
+      </div>
+      <div style="display:flex;align-items:flex-end">
+        <button id="getWeatherBtn" class="primary" style="width:100%">Get Weather</button>
+      </div>
+    </div>
+    <div id="weather" style="margin-top:10px"></div>
+  </div>
+
+  <div class="card">
+    <h2 id="aiTitle">AI/ML Weather Forecast</h2>
+    <canvas id="forecastChart"></canvas>
+  </div>
+
+  <!-- ✅ Market (Mandi) -->
+  <div class="card">
+    <h2 id="marketTitle">Market Prices (Mandi)</h2>
+    <div class="row">
+      <div>
+        <label id="commodityLabel">Commodity</label>
+        <select id="commodity"></select>
+      </div>
+      <div>
+        <label id="marketCityLabel">City</label>
+        <select id="marketCity"></select>
+      </div>
+    </div>
+    <button id="getMarketBtn" class="primary" style="margin-top:8px">Get Market Prices</button>
+    <div id="market" style="margin-top:10px"></div>
+  </div>
+
+  <div class="card">
+    <h2 id="govtTitle">Govt Inputs & Subsidy</h2>
+    <div class="row">
+      <div>
+        <label id="categoryLabel">Category</label>
+        <select id="inputCategory"></select>
+      </div>
+      <div>
+        <label id="filterLabel">Filter (optional)</label>
+        <input id="inputSearch" placeholder="Type to filter..."/>
+      </div>
+    </div>
+    <button id="showItemsBtn" class="primary" style="margin-top:8px">Show Items</button>
+    <div id="inputsList" style="margin-top:8px"></div>
+    <div class="muted" id="demoNote">Note: These are demo/guide prices; state-wise schemes may vary.</div>
+  </div>
+
+  <div class="card">
+    <h2 id="cropTitle">Crop Recommendation</h2>
+    <div class="row">
+      <div>
+        <label id="rainLabel">Rainfall (mm/year)</label>
+        <input id="rain" value="800"/>
+      </div>
+      <div>
+        <label id="tempLabel">Temperature (°C)</label>
+        <input id="temp" value="26"/>
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <label id="phLabel">Soil pH</label>
+        <input id="ph" value="6.5"/>
+      </div>
+      <div>
+        <label id="seasonLabel">Target Season</label>
+        <select id="season"></select>
+      </div>
+    </div>
+    <button id="recommendBtn" class="primary" style="margin-top:8px">Recommend Crops</button>
+    <div id="results" style="margin-top:10px"></div>
+  </div>
+
+  <!-- 🌿 NEW: AI Disease Detector -->
+  <div class="card">
+    <h2 id="diseaseTitle">AI Crop Disease Detector (Beta)</h2>
+    <div class="muted" id="diseaseSub">Upload a clear leaf photo in good light. Add quick symptoms for better accuracy.</div>
+
+    <div class="row" style="margin-top:8px">
+      <div>
+        <label id="chooseCropLabel">Crop</label>
+        <select id="cropSelect">
+          <option value="rice">Rice</option>
+          <option value="wheat">Wheat</option>
+          <option value="maize">Maize</option>
+          <option value="cotton">Cotton</option>
+          <option value="pigeonpea">Pigeonpea (Arhar)</option>
+          <option value="vegetables">Vegetables</option>
+        </select>
+      </div>
+      <div>
+        <label id="uploadLabel">Leaf Photo</label>
+        <input id="leafFile" type="file" accept="image/*"/>
+      </div>
+    </div>
+
+    <div style="margin-top:8px">
+      <label id="symptomsLabel">Symptoms (optional)</label>
+      <div class="sym-grid">
+        <label><input type="checkbox" class="sym" value="yellowing"/> 🌕 Yellowing</label>
+        <label><input type="checkbox" class="sym" value="brownspots"/> 🟤 Brown/black spots</label>
+        <label><input type="checkbox" class="sym" value="powdery"/> 🧼 White powder</label>
+        <label><input type="checkbox" class="sym" value="rust"/> 🧡 Rusty pustules</label>
+        <label><input type="checkbox" class="sym" value="mosaic"/> 🧩 Mosaic/patches</label>
+        <label><input type="checkbox" class="sym" value="wilt"/> 🥀 Wilting</label>
+      </div>
+    </div>
+
+    <div class="flex" style="margin-top:10px">
+      <img id="leafPreview" class="thumb" alt="preview" />
+      <button id="analyzeBtn" class="primary">Analyze Photo</button>
+    </div>
+
+    <div id="diseaseResult" style="margin-top:10px"></div>
+  </div>
+
+</div>
+
+<!-- Chat -->
+<div id="chatBtn" title="Chat">💬</div>
+<div id="chatWindow" role="dialog" aria-label="AI Chat">
+  <div id="chatHeader">
+    <span id="chatTitle">AI Chat</span>
+    <button class="ghost" onclick="closeChat()">❌</button>
+  </div>
+  <div id="chatMessages"></div>
+  <div id="chatInput">
+    <input id="chatText" placeholder="Ask about farming..."/>
+    <button onclick="sendMsg()" id="sendBtn">Send</button>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+/* ---------- Translations ---------- */
+const LANGS = [
+  {code:'en',label:'English'},{code:'hi',label:'हिन्दी'},{code:'mr',label:'मराठी'},
+  {code:'pa',label:'ਪੰਜਾਬੀ'},{code:'kn',label:'ಕನ್ನಡ'},{code:'te',label:'తెలుగు'},{code:'ml',label:'മലയാളം'}
+];
+const tdict={};
+tdict.en={
+  lpTitle:"🌍 Select Language", lpNote:"You can change language later from the top-right chip.",
+  title:"🌾 Farmer Assistant",
+  weatherTitle:"Weather Forecast", cityLabel:"Select City (if GPS blocked)", getWeather:"Get Weather",
+  now:"Now", wind:"wind", forecast7:"7-Day Forecast",
+  aiTitle:"AI/ML Weather Forecast",
+  marketTitle:"Market Prices (Mandi)", commodityLabel:"Commodity", marketCityLabel:"City", getMarket:"Get Market Prices", pricesIn:"prices in",
+  govtTitle:"Govt Inputs & Subsidy", categoryLabel:"Category", filterLabel:"Filter (optional)", showItems:"Show Items",
+  demoNote:"Note: These are demo/guide prices; state-wise schemes may vary.",
+  cropTitle:"Crop Recommendation", rainLabel:"Rainfall (mm/year)", tempLabel:"Temperature (°C)", phLabel:"Soil pH",
+  seasonLabel:"Target Season", any:"Any", kharif:"Kharif", rabi:"Rabi", recommendBtn:"Recommend Crops",
+  sowing:"Sowing", harvest:"Harvest", seasonWord:"Season", subsidy:"Subsidy", unit:"Unit", note:"Note",
+  chatTitle:"AI Chat", chatPlaceholder:"Ask about farming...", send:"Send",
+  catSeeds:"Seeds", catFerts:"Fertilizers", catPest:"Pesticides", catPlants:"Nursery Plants", catMachines:"Machines",
+
+  /* Disease UI */
+  diseaseTitle:"AI Crop Disease Detector (Beta)",
+  diseaseSub:"Upload a clear leaf photo in good light. Add quick symptoms for better accuracy.",
+  chooseCropLabel:"Crop", uploadLabel:"Leaf Photo", symptomsLabel:"Symptoms (optional)",
+  analyzeBtn:"Analyze Photo", resultTitle:"Result", probableDisease:"Probable disease",
+  confidence:"Confidence", howToSave:"How to manage", organic:"Organic/Bio",
+  chemical:"Chemical (label dose)", agronomy:"Cultural/Agronomy", immediateSteps:"Immediate steps",
+  healthy:"Looks mostly healthy or minor stress."
+};
+tdict.hi={
+  lpTitle:"🌍 भाषा चुनें", lpNote:"बाद में ऊपर-दाईं ओर से भाषा बदल सकते हैं।",
+  title:"🌾 किसान सहायक",
+  weatherTitle:"मौसम पूर्वानुमान", cityLabel:"शहर चुनें (GPS बंद हो तो)", getWeather:"मौसम देखें",
+  now:"अभी", wind:"हवा", forecast7:"7-दिन का पूर्वानुमान",
+  aiTitle:"AI/ML मौसम चार्ट",
+  marketTitle:"बाज़ार (मंडी) भाव", commodityLabel:"वस्तु", marketCityLabel:"शहर", getMarket:"भाव देखें", pricesIn:"के भाव",
+  govtTitle:"सरकारी इनपुट व सब्सिडी", categoryLabel:"श्रेणी", filterLabel:"फ़िल्टर (वैकल्पिक)", showItems:"आइटम देखें",
+  demoNote:"नोट: ये डेमो/मार्गदर्शक दरें हैं; राज्य अनुसार बदल सकती हैं.",
+  cropTitle:"फ़सल सिफारिश", rainLabel:"वर्षा (मिमी/वर्ष)", tempLabel:"तापमान (°C)", phLabel:"मिट्टी pH",
+  seasonLabel:"लक्षित सीजन", any:"कोई भी", kharif:"खरीफ", rabi:"रबी", recommendBtn:"फ़सल सुझाएँ",
+  sowing:"बोआई", harvest:"कटाई", seasonWord:"सीजन", subsidy:"सब्सिडी", unit:"इकाई", note:"टिप्पणी",
+  chatTitle:"AI चैट", chatPlaceholder:"खेती से सवाल पूछें…", send:"भेजें",
+  catSeeds:"बीज", catFerts:"उर्वरक", catPest:"कीटनाशक", catPlants:"पौधे (नर्सरी)", catMachines:"मशीनें",
+
+  diseaseTitle:"AI फ़सल रोग पहचान (बीटा)",
+  diseaseSub:"पत्ते की साफ़ फोटो अपलोड करें। सही लक्षण चुनें तो सटीकता बढ़ेगी।",
+  chooseCropLabel:"फ़सल", uploadLabel:"पत्ता फोटो", symptomsLabel:"लक्षण (वैकल्पिक)",
+  analyzeBtn:"विश्लेषण करें", resultTitle:"परिणाम", probableDisease:"संभावित रोग",
+  confidence:"विश्वास", howToSave:"प्रबंधन के तरीके", organic:"जैविक/ऑर्गेनिक",
+  chemical:"रासायनिक (लेबल मात्रा)", agronomy:"खेती उपाय", immediateSteps:"तुरंत कदम",
+  healthy:"पौधा अधिकतर स्वस्थ दिख रहा है/हल्का तनाव।"
+};
+/* Other languages fallback to English text to keep UI working */
+tdict.mr=tdict.pa=tdict.kn=tdict.te=tdict.ml=tdict.en;
+
+let LANG = localStorage.getItem('farmer_lang') || 'hi';
+function t(key){ return (tdict[LANG] && tdict[LANG][key]) || (tdict.en[key]||key); }
+
+/* ---------- Cities & Weather ---------- */
+const CITY_COORDS = {
+  Delhi:{lat:28.6139,lon:77.2090}, Mumbai:{lat:19.0760,lon:72.8777}, Kolkata:{lat:22.5726,lon:88.3639},
+  Chennai:{lat:13.0827,lon:80.2707}, Bengaluru:{lat:12.9716,lon:77.5946}, Hyderabad:{lat:17.3850,lon:78.4867},
+  Lucknow:{lat:26.8467,lon:80.9462}, Jaipur:{lat:26.9124,lon:75.7873}, Patna:{lat:25.5941,lon:85.1376}
+};
+let forecastData=null, chartInstance=null;
+
+async function getWeather(){
+  setBtnLoading('getWeatherBtn', true);
+  let lat,lon;
+  try{
+    const pos = await new Promise((res,rej)=>navigator.geolocation.getCurrentPosition(res,rej,{timeout:6000}));
+    lat=pos.coords.latitude; lon=pos.coords.longitude;
+  }catch(e){
+    const city = document.getElementById('citySelector').value;
+    lat=CITY_COORDS[city].lat; lon=CITY_COORDS[city].lon;
+  }
+  try{
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto`;
+    const res = await fetch(url);
+    const data = await res.json();
+    forecastData=data.daily;
+
+    let html = `📍 Lat:${lat.toFixed(2)}, Lon:${lon.toFixed(2)}<br>`;
+    html += `${t('now')}: ${data.current_weather.temperature}°C, ${t('wind')} ${data.current_weather.windspeed} km/h<br>`;
+    html += `<b>${t('forecast7')}:</b><br>`;
+    data.daily.time.forEach((day,i)=>{
+      html += `${day}: ${data.daily.temperature_2m_min[i]}–${data.daily.temperature_2m_max[i]}°C, 💧 ${data.daily.precipitation_sum[i]} mm<br>`;
+    });
+    document.getElementById('weather').innerHTML=html;
+    renderChart(data.daily);
+  }catch(err){
+    document.getElementById('weather').innerHTML = `<span class="muted">⚠️ Weather fetch error.</span>`;
+  }finally{
+    setBtnLoading('getWeatherBtn', false);
+  }
+}
+
+function renderChart(daily){
+  const ctx=document.getElementById('forecastChart').getContext('2d');
+  if(chartInstance) chartInstance.destroy();
+  chartInstance = new Chart(ctx,{
+    type:'line',
+    data:{
+      labels:daily.time,
+      datasets:[
+        {label:'Min °C',data:daily.temperature_2m_min,borderColor:'#06b6d4',fill:false},
+        {label:'Max °C',data:daily.temperature_2m_max,borderColor:'#f59e0b',fill:false},
+        {label:'Rain mm',data:daily.precipitation_sum,borderColor:'#2563eb',fill:true}
+      ]
+    },
+    options:{
+      responsive:true,
+      plugins:{legend:{labels:{color:'#111'}},tooltip:{mode:'index',intersect:false}},
+      scales:{x:{ticks:{color:'#111'}},y:{ticks:{color:'#111'}}}
+    }
+  });
+}
+
+/* ---------- ✅ Mandi (commodity -> city) ---------- */
+const MANDI_DB = {
+  "Wheat": {
+    "Delhi":   [{market:"Azadpur Mandi", price:2250}],
+    "Mumbai":  [{market:"Vashi APMC",     price:2400}],
+    "Lucknow": [{market:"Charbagh Mandi", price:2260}],
+    "Jaipur":  [{market:"Muhana Mandi",   price:2320}]
+  },
+  "Rice": {
+    "Delhi":   [{market:"Azadpur Mandi",  price:3100}],
+    "Mumbai":  [{market:"Vashi APMC",     price:3200}],
+    "Kolkata": [{market:"Sealdah Market", price:3000}],
+    "Patna":   [{market:"Kankarbagh",     price:2980}]
+  },
+  "Vegetables": {
+    "Delhi":   [{market:"Azadpur Mandi",  price:1500}],
+    "Mumbai":  [{market:"Vashi APMC",     price:1600}],
+    "Chennai": [{market:"Koyambedu",      price:1550}],
+    "Bengaluru":[{market:"Yeshwanthpur",  price:1480}]
+  }
+};
+
+function populateMandiSelectors(){
+  const commoditySel = document.getElementById('commodity');
+  const citySel      = document.getElementById('marketCity');
+  commoditySel.innerHTML='';
+  Object.keys(MANDI_DB).forEach(c=>{
+    const opt=document.createElement('option'); opt.value=c; opt.textContent=c; commoditySel.appendChild(opt);
+  });
+  commoditySel.onchange=()=>{
+    const comm = commoditySel.value;
+    citySel.innerHTML='';
+    Object.keys(MANDI_DB[comm]).forEach(city=>{
+      const o=document.createElement('option'); o.value=city; o.textContent=city; citySel.appendChild(o);
+    });
+  };
+  commoditySel.onchange();
+}
+
+function getMarket(){
+  const comm=document.getElementById('commodity').value;
+  const city=document.getElementById('marketCity').value;
+  const data = (MANDI_DB[comm] && MANDI_DB[comm][city]) || [];
+  let heading = `<h4>${comm} ${t('pricesIn')} ${city}</h4>`;
+  let rows = data.length ? data.map(r=>`<div class="list-item">📍 ${r.market}: ₹${r.price}/quintal</div>`).join("")
+                         : `<div class="muted">—</div>`;
+  document.getElementById('market').innerHTML= heading + rows;
+}
+
+/* ---------- Govt Inputs (demo) ---------- */
+const GOVT_INPUTS = {
+  seeds:[
+    {name:"Certified Wheat Seeds", unit:t('unit'), price:"₹2500/qtl", subsidy:t('subsidy')+" 25%", notes:"Variety/state dependent"},
+    {name:"Paddy (Rice) Seeds", unit:t('unit'), price:"₹2800/qtl", subsidy:t('subsidy')+" 20–30%", notes:"Kharif distribution"},
+    {name:"Hybrid Cotton Seeds (pkt)", unit:t('unit'), price:"₹850/pkt", subsidy:t('subsidy')+" up to 25%", notes:"As per scheme"}
+  ],
+  fertilizers:[
+    {name:"Urea 45%N (50kg)", unit:t('unit'), price:"₹266/bag", subsidy:"NBS", notes:"MRP regulated"},
+    {name:"DAP (50kg)", unit:t('unit'), price:"₹1350/bag", subsidy:"NBS", notes:"Availability varies"},
+    {name:"MOP (50kg)", unit:t('unit'), price:"₹1700/bag", subsidy:"NBS", notes:"—"}
+  ],
+  pesticides:[
+    {name:"Neem Oil 300ppm", unit:t('unit'), price:"₹220/L", subsidy:"—", notes:"Eco-friendly"},
+    {name:"Imidacloprid 17.8% SL (100ml)", unit:t('unit'), price:"₹220/100ml", subsidy:"—", notes:"Label dose only"},
+    {name:"Glyphosate 41% SL (1L)", unit:t('unit'), price:"₹450/L", subsidy:"—", notes:"Use as per advisory"}
+  ],
+  plants:[
+    {name:"Mango Grafted Sapling", unit:t('unit'), price:"₹80/plant", subsidy:t('subsidy')+" 40–60%", notes:"Horticulture dept."},
+    {name:"Guava Sapling", unit:t('unit'), price:"₹45/plant", subsidy:t('subsidy')+" 40–60%", notes:"—"},
+    {name:"Banana TC Plantlet", unit:t('unit'), price:"₹12/plant", subsidy:t('subsidy')+" up to 50%", notes:"—"}
+  ],
+  machines:[
+    {name:"Tractor (35–45 HP)", unit:"—", price:"₹5.5–6.5 L", subsidy:t('subsidy')+" up to 40%", notes:"SMAM/State"},
+    {name:"Rotavator (6 ft)", unit:"—", price:"₹90k–1.1L", subsidy:"40–50%", notes:"—"},
+    {name:"Drip Irrigation Kit (1 acre)", unit:"—", price:"₹45k–70k", subsidy:"50–60%", notes:"PMKSY"}
+  ]
+};
+function populateInputsUI(){
+  const catSel=document.getElementById('inputCategory');
+  catSel.innerHTML='';
+  const cats=[
+    {k:'seeds',v:t('catSeeds')},{k:'fertilizers',v:t('catFerts')},{k:'pesticides',v:t('catPest')},{k:'plants',v:t('catPlants')},{k:'machines',v:t('catMachines')}
+  ];
+  cats.forEach(c=>{const o=document.createElement('option');o.value=c.k;o.textContent=c.v;catSel.appendChild(o);});
+}
+function showInputs(){
+  const cat=document.getElementById('inputCategory').value;
+  const q=(document.getElementById('inputSearch').value||'').toLowerCase();
+  const list=document.getElementById('inputsList'); list.innerHTML='';
+  (GOVT_INPUTS[cat]||[]).filter(x=>!q || x.name.toLowerCase().includes(q)).forEach(item=>{
+    const div=document.createElement('div');
+    div.className='list-item';
+    div.innerHTML=`<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <div><b>${item.name}</b> <span class="pill">${item.unit}</span></div>
+      <div>${item.price}</div></div>
+      <div class="muted">${t('subsidy')}: ${item.subsidy} • ${t('note')}: ${item.notes}</div>`;
+    list.appendChild(div);
+  });
+}
+
+/* ---------- Crops ---------- */
+const CROPS = [
+  { key:'rice', names:{en:'Rice',hi:'धान',mr:'भात',pa:'ਚਾਵਲ',kn:'ಅಕ್ಕಿ',te:'బియ్యం',ml:'അരി'},
+    rain:[1200,2500],temp:[20,35],ph:[5,7],season:'kharif',
+    sow:'June–July', harv:'Nov–Dec',
+    img:'https://upload.wikimedia.org/wikipedia/commons/6/6f/Rice_paddy_in_India.jpg',
+    desc:'Paddy prefers warm & humid climate.'},
+  { key:'wheat', names:{en:'Wheat',hi:'गेहूँ',mr:'गहू',pa:'ਗੈਂਹੂ',kn:'ಗೋಧಿ',te:'గోధుమ',ml:'ഗോതമ്പ്'},
+    rain:[500,900],temp:[10,25],ph:[6,7.8],season:'rabi',
+    sow:'Oct–Dec', harv:'Mar–Apr',
+    img:'https://upload.wikimedia.org/wikipedia/commons/3/3e/Wheat_close-up.JPG',
+    desc:'Cool-season cereal; needs timely irrigation.'},
+  { key:'maize', names:{en:'Maize',hi:'मक्का',mr:'मका',pa:'ਮਕਈ',kn:'ಜೋಳ',te:'మొక్కజొన్న',ml:'ചോളം'},
+    rain:[500,800],temp:[18,27],ph:[5.5,7.5],season:'kharif',
+    sow:'Jun–Jul', harv:'Sep–Oct',
+    img:'https://upload.wikimedia.org/wikipedia/commons/2/29/Maize_in_field.JPG',
+    desc:'Well-drained soils; responds to N.'},
+  { key:'sugarcane', names:{en:'Sugarcane',hi:'गन्ना',mr:'ऊस',pa:'ਗੰਨਾ',kn:'ಕರಿಬೇಲೆ',te:'చెరకు',ml:'കരിമ്പ്'},
+    rain:[1100,1500],temp:[20,32],ph:[6,7.5],season:'any',
+    sow:'Feb–Mar / Sep', harv:'12–18 months',
+    img:'https://upload.wikimedia.org/wikipedia/commons/8/8a/Sugarcane_field_in_Tamil_Nadu.jpg',
+    desc:'Long duration; high water & nutrients.'},
+  { key:'cotton', names:{en:'Cotton',hi:'कपास',mr:'कापूस',pa:'ਕਪਾਹ',kn:'ಹತ್ತಿ',te:'పత్తి',ml:'പരുത്തി'},
+    rain:[700,1200],temp:[21,30],ph:[5.8,7.5],season:'kharif',
+    sow:'Jun–Jul', harv:'Oct–Jan',
+    img:'https://upload.wikimedia.org/wikipedia/commons/0/0c/Cotton_boll_open.jpg',
+    desc:'Warm climate; avoid waterlogging.'},
+  { key:'pulses', names:{en:'Pulses (Gram/Arhar)',hi:'दालें (चना/अरहर)',mr:'डाळी (हरभरा/तूर)',pa:'ਦਾਲਾਂ (ਚਨਾ/ਅਰਹਰ)',kn:'ಪಲ್ಸ್ (ಚಣಕ/ತೂರ್)',te:'పప్పులు (సెనగ/తుర)',ml:'പയർവർഗം'},
+    rain:[600,900],temp:[18,30],ph:[6,8],season:'kharif',
+    sow:'Arhar: Jun–Jul; Gram: Oct–Nov', harv:'Arhar: Nov–Dec; Gram: Feb–Mar',
+    img:'https://upload.wikimedia.org/wikipedia/commons/8/88/Pigeon_pea_Puna.JPG',
+    desc:'Legumes improve soil N; moderate water.'},
+  { key:'vegetables', names:{en:'Vegetables (Mixed)',hi:'सब्ज़ियाँ',mr:'भाज्या',pa:'ਸਬਜ਼ੀਆਂ',kn:'ತರಕಾರಿಗಳು',te:'కూరగాయలు',ml:'പച്ചക്കറികൾ'},
+    rain:[500,900],temp:[15,32],ph:[6,7.5],season:'any',
+    sow:'Crop-specific, round the year', harv:'25–120 days',
+    img:'https://upload.wikimedia.org/wikipedia/commons/5/5d/Vegetable_Market_In_India.jpg',
+    desc:'Short-duration; good cash flow.'}
+];
+
+function recommend(){
+  const rain=+document.getElementById('rain').value;
+  const temp=+document.getElementById('temp').value;
+  const ph=+document.getElementById('ph').value;
+  const season=document.getElementById('season').value;
+  const res=document.getElementById('results');
+  const langName = (c)=> c.names[LANG] || c.names.en;
+
+  const ranked=CROPS.map(c=>{
+    let score=0;
+    if(rain>=c.rain[0]&&rain<=c.rain[1])score+=35;
+    if(temp>=c.temp[0]&&temp<=c.temp[1])score+=35;
+    if(ph>=c.ph[0]&&ph<=c.ph[1])score+=20;
+    if(season!=='any' && (c.season==='any'||c.season===season))score+=10;
+    return {...c,score};
+  }).sort((a,b)=>b.score-a.score);
+
+  res.innerHTML = ranked.map((c,i)=>`
+    <div class="crop-card">
+      <img src="${c.img}" alt="${langName(c)}"/>
+      <div>
+        <div><b>${i+1}. ${langName(c)}</b> – <span class="score">⭐ ${c.score}</span></div>
+        <div>${t('sowing')}: ${c.sow}</div>
+        <div>${t('harvest')}: ${c.harv}</div>
+        <div class="muted">
+          <span class="pill">💧 ${c.rain[0]}–${c.rain[1]} mm</span>
+          <span class="pill">🌡️ ${c.temp[0]}–${c.temp[1]} °C</span>
+          <span class="pill">pH ${c.ph[0]}–${c.ph[1]}</span>
+          <span class="pill">${t('seasonWord')}: ${c.season}</span>
+        </div>
+      </div>
+    </div>`).join("");
+}
+
+/* ---------- AI Disease Detector ---------- */
+/* Simple on-device image analysis + symptom fusion (heuristics) */
+const DISEASE_ADVICE = {
+  chlorosis:{
+    name:{en:"Nutrient Deficiency (Chlorosis)", hi:"पोषक तत्व कमी (क्लोरोसिस)"},
+    steps:{
+      organic:{en:"Apply well-decomposed FYM/compost; foliar spray 3–5% panchagavya or seaweed extract weekly x2.",
+               hi:"सड़ी हुई गोबर की खाद/कम्पोस्ट दें; 3–5% पंचगव्य/सीवीड का दो फोलियर स्प्रे।"},
+      chemical:{en:"Foliar 1% urea or 0.5% ferrous sulphate (FeSO₄) + 0.25% lime; soil apply balanced NPK per recommendation.",
+                hi:"फोलियर 1% यूरिया या 0.5% फेरस सल्फेट + 0.25% चूना; संतुलित NPK दें।"},
+      agronomy:{en:"Avoid waterlogging, keep pH near crop-optimal; do soil test.",
+                hi:"जलभराव न होने दें, pH उपयुक्त रखें; मृदा परीक्षण कराएं."}
+    }
+  },
+  powdery:{
+    name:{en:"Powdery Mildew", hi:"पाउडरी मिल्ड्यू"},
+    steps:{
+      organic:{en:"Spray 1% baking soda + wetting agent or 10 ml/L neem oil, repeat in 7 days.",
+               hi:"1% बेकिंग सोडा + स्प्रेडर या 10 मि.ली./ली. नीम तेल का छिड़काव, 7 दिन बाद दोहराएँ."},
+      chemical:{en:"Hexaconazole 5% SC @ 2 ml/L or Sulphur 80% WDG @ 2 g/L; rotate MoA.",
+                hi:"हेक्साकोनाज़ोल 5% SC 2 मि.ली./ली. या सल्फर 80% WDG 2 ग्राम/ली.; MoA बदलते रहें."},
+      agronomy:{en:"Improve airflow, avoid excess N, remove heavily infected leaves.",
+                hi:"हवा संचलन बढ़ाएँ, अधिक नाइट्रोजन से बचें, बहुत संक्रमित पत्ते हटा दें."}
+    }
+  },
+  rust:{
+    name:{en:"Rust", hi:"रस्ट (जंग)"},
+    steps:{
+      organic:{en:"Neem oil 3 ml/L + garlic-chilli extract weekly.",
+               hi:"नीम तेल 3 मि.ली./ली. + लहसुन/मिर्च अर्क साप्ताहिक."},
+      chemical:{en:"Propiconazole 25% EC @ 1 ml/L or Tebuconazole 25% EC @ 1 ml/L; add sticker.",
+                hi:"प्रोपिकोनाज़ोल 1 मि.ली./ली. या टेबुकोनाज़ोल 1 मि.ली./ली.; स्टिकर मिलाएँ."},
+      agronomy:{en:"Destroy volunteer plants, use resistant variety, timely sowing.",
+                hi:"स्वयं उगी फसल हटाएँ, प्रतिरोधी किस्में लें, समय पर बुवाई करें."}
+    }
+  },
+  leafspot:{
+    name:{en:"Leaf Spot / Blight", hi:"लीफ स्पॉट / ब्लाइट"},
+    steps:{
+      organic:{en:"2–3 sprays of 1% Bordeaux mixture or 5 ml/L neem oil at 7–10 day interval.",
+               hi:"1% बोर्डो मिश्रण या 5 मि.ली./ली. नीम तेल, 7–10 दिन के अंतराल पर 2–3 छिड़काव."},
+      chemical:{en:"Mancozeb 75% WP @ 2–2.5 g/L or Copper oxychloride 50% WP @ 2.5 g/L.",
+                hi:"मैनकोजेब 2–2.5 ग्राम/ली. या कॉपर ऑक्सी-क्लोराइड 2.5 ग्राम/ली."},
+      agronomy:{en:"Avoid leaf wetness, ensure field sanitation, crop rotation 2–3 years.",
+                hi:"पत्तों को देर तक गीला न रहने दें, खेत स्वच्छ रखें, 2–3 वर्ष फसल चक्र अपनाएँ."}
+    }
+  },
+  viral:{
+    name:{en:"Viral Mosaic / YMV", hi:"वायरल मोज़ेक"},
+    steps:{
+      organic:{en:"Yellow sticky traps; remove and destroy infected plants early.",
+               hi:"पीले स्टिकी ट्रैप; संक्रमित पौधे तुरंत हटाएँ/नष्ट करें."},
+      chemical:{en:"Manage vectors: Imidacloprid 17.8% SL @ 0.3 ml/L or Thiamethoxam 25% WG @ 0.25 g/L.",
+                hi:"वेक्टर नियंत्रण: इमिडाक्लोप्रिड 0.3 मि.ली./ली. या थायमेथोक्साम 0.25 ग्राम/ली."},
+      agronomy:{en:"Use virus-free seed, rogueing, border cropping with maize.",
+                hi:"रोग-मुक्त बीज, रोगग्रस्त पौधों की समय पर निकाई, सीमा फसल (मकई) लगाएँ."}
+    }
+  },
+  healthy:{ name:{en:t('healthy'),hi:t('healthy')}, steps:null }
+};
+
+function analyzeImage(){
+  const file = document.getElementById('leafFile').files[0];
+  if(!file){ alert('Please select a leaf photo'); return; }
+
+  const img = new Image();
+  img.onload = ()=>{
+    document.getElementById('leafPreview').src = img.src;
+
+    // Draw to tiny canvas for fast analysis
+    const c=document.createElement('canvas'); const s=128; c.width=s; c.height=s;
+    const cx=c.getContext('2d'); cx.drawImage(img,0,0,s,s);
+    const {data} = cx.getImageData(0,0,s,s);
+
+    let n=data.length/4, green=0,yellow=0,brown=0,white=0,dark=0;
+    for(let i=0;i<data.length;i+=4){
+      const r=data[i], g=data[i+1], b=data[i+2];
+      const bright=(r+g+b)/3;
+      if(g>r+20 && g>b+20) green++;
+      if(r>150 && g>150 && b<110) yellow++;
+      if(r>100 && g>60 && b<60) brown++;
+      if(r>200 && g>200 && b>200) white++;
+      if(bright<60) dark++;
+    }
+    const ratios={
+      green:green/n, yellow:yellow/n, brown:brown/n, white:white/n, dark:dark/n
+    };
+
+    const picked=[...document.querySelectorAll('.sym:checked')].map(x=>x.value);
+    const crop=document.getElementById('cropSelect').value;
+
+    // Heuristic scoring
+    const scores={
+      chlorosis:  (ratios.yellow>0.22?0.55:0) + (picked.includes('yellowing')?0.35:0),
+      powdery:    (ratios.white>0.14?0.55:0)  + (picked.includes('powdery')?0.35:0),
+      rust:       (ratios.brown>0.12?0.5:0)   + (picked.includes('rust')?0.35:0),
+      leafspot:   (ratios.dark>0.10?0.45:0)   + (picked.includes('brownspots')?0.35:0),
+      viral:      (picked.includes('mosaic')?0.6:0) + (picked.includes('yellowing')?0.15:0)
+    };
+
+    // Crop-specific nudges (e.g., wheat-rust, pigeonpea-viral)
+    if(crop==='wheat') scores.rust+=0.08;
+    if(crop==='pigeonpea') scores.viral+=0.08;
+    if(crop==='vegetables') scores.leafspot+=0.05;
+
+    // Pick best
+    const entries=Object.entries(scores).sort((a,b)=>b[1]-a[1]);
+    let best=entries[0][0], conf=Math.min(0.95, Math.max(0.05, entries[0][1]));
+    if(conf<0.25 && ratios.green>0.6) best='healthy';
+
+    showDisease(best, conf, ratios, picked);
+  };
+  const reader=new FileReader();
+  reader.onload=e=>{ img.src=e.target.result; };
+  reader.readAsDataURL(file);
+}
+
+function showDisease(key, conf, ratios, picked){
+  const box=document.getElementById('diseaseResult');
+  const adv=DISEASE_ADVICE[key];
+  const name=(adv?.name?.[LANG]) || (adv?.name?.en) || key;
+  let html=`<div class="list-item">
+    <div><b>🧪 ${t('resultTitle')}:</b> <span class="${key==='healthy'?'good':'bad'}">${t('probableDisease')}: ${name}</span></div>
+    <div class="muted">${t('confidence')}: ${(conf*100).toFixed(0)}% • g:${(ratios.green*100|0)} y:${(ratios.yellow*100|0)} b:${(ratios.brown*100|0)} w:${(ratios.white*100|0)}</div>
+  </div>`;
+
+  if(key!=='healthy' && adv?.steps){
+    const o=adv.steps;
+    html+=`<div class="tips"><b>🛠️ ${t('howToSave')}:</b>
+      <div>🌱 <b>${t('organic')}:</b> ${o.organic[LANG]||o.organic.en}</div>
+      <div>🧪 <b>${t('chemical')}:</b> ${o.chemical[LANG]||o.chemical.en}</div>
+      <div>🚜 <b>${t('agronomy')}:</b> ${o.agronomy[LANG]||o.agronomy.en}</div>
+      <div style="margin-top:6px" class="muted">⚠️ Use pesticides strictly as per label & local advisory. Rotate modes of action.</div>
+    </div>`;
+  }else{
+    html+=`<div class="tips">✅ ${t('healthy')}</div>`;
+  }
+  // Immediate common steps
+  html+=`<div class="tips"><b>⏱️ ${t('immediateSteps')}:</b> 
+    1) Heavily infected leaves prune/collect & destroy. 
+    2) Avoid overhead irrigation for a few days. 
+    3) Keep field sanitation and improve airflow.</div>`;
+
+  box.innerHTML=html;
+}
+
+/* ---------- UI Helpers ---------- */
+function setBtnLoading(id, loading){
+  const btn=document.getElementById(id);
+  if(!btn) return;
+  if(loading){ btn.dataset.old=btn.innerText; btn.innerText='…'; btn.disabled=true; }
+  else { btn.innerText=btn.dataset.old||btn.innerText; btn.disabled=false; }
+}
+
+/* ---------- Language Apply ---------- */
+function applyLanguage(){
+  document.getElementById('title').innerText=t('title');
+  document.getElementById('weatherTitle').innerText=t('weatherTitle');
+  document.getElementById('cityLabel').innerText=t('cityLabel');
+  document.getElementById('getWeatherBtn').innerText=t('getWeather');
+  document.getElementById('aiTitle').innerText=t('aiTitle');
+  document.getElementById('marketTitle').innerText=t('marketTitle');
+  document.getElementById('commodityLabel').innerText=t('commodityLabel');
+  document.getElementById('marketCityLabel').innerText=t('marketCityLabel');
+  document.getElementById('getMarketBtn').innerText=t('getMarket');
+  document.getElementById('govtTitle').innerText=t('govtTitle');
+  document.getElementById('categoryLabel').innerText=t('categoryLabel');
+  document.getElementById('filterLabel').innerText=t('filterLabel');
+  document.getElementById('showItemsBtn').innerText=t('showItems');
+  document.getElementById('demoNote').innerText=t('demoNote');
+  document.getElementById('cropTitle').innerText=t('cropTitle');
+  document.getElementById('rainLabel').innerText=t('rainLabel');
+  document.getElementById('tempLabel').innerText=t('tempLabel');
+  document.getElementById('phLabel').innerText=t('phLabel');
+  document.getElementById('seasonLabel').innerText=t('seasonLabel');
+  document.getElementById('recommendBtn').innerText=t('recommendBtn');
+  document.getElementById('chatTitle').innerText=t('chatTitle');
+  document.getElementById('chatText').placeholder=t('chatPlaceholder');
+  document.getElementById('sendBtn').innerText=t('send');
+
+  // Disease UI labels
+  document.getElementById('diseaseTitle').innerText=t('diseaseTitle');
+  document.getElementById('diseaseSub').innerText=t('diseaseSub');
+  document.getElementById('chooseCropLabel').innerText=t('chooseCropLabel');
+  document.getElementById('uploadLabel').innerText=t('uploadLabel');
+  document.getElementById('symptomsLabel').innerText=t('symptomsLabel');
+  document.getElementById('analyzeBtn').innerText=t('analyzeBtn');
+
+  // Season options
+  const seasonSel=document.getElementById('season');
+  seasonSel.innerHTML='';
+  [['any',t('any')],['kharif',t('kharif')],['rabi',t('rabi')]].forEach(([v,l])=>{
+    const o=document.createElement('option');o.value=v;o.textContent=l;seasonSel.appendChild(o);
+  });
+
+  // Top language switch list
+  const switcher=document.getElementById('langSwitch');
+  switcher.innerHTML='';
+  LANGS.forEach(L=>{
+    const o=document.createElement('option');o.value=L.code;o.textContent=L.label;switcher.appendChild(o);
+  });
+  switcher.value=LANG;
+
+  // City selector
+  const citySel=document.getElementById('citySelector'); citySel.innerHTML='';
+  Object.keys(CITY_COORDS).forEach(c=>{const o=document.createElement('option');o.value=c;o.textContent=c;citySel.appendChild(o);});
+
+  // Govt categories
+  populateInputsUI();
+
+  // ✅ Mandi dropdowns
+  populateMandiSelectors();
+}
+
+/* ---------- Language Choose & Switch ---------- */
+function chooseLang(code){
+  LANG=code; localStorage.setItem('farmer_lang', LANG);
+  document.getElementById('languagePopup').style.display='none';
+  applyLanguage();
+}
+document.getElementById('langSwitch').addEventListener('change', (e)=>{
+  LANG=e.target.value; localStorage.setItem('farmer_lang', LANG); applyLanguage();
+});
+
+/* ---------- Chat ---------- */
+document.getElementById('chatBtn').onclick=()=>{document.getElementById('chatWindow').style.display='flex';};
+function closeChat(){document.getElementById('chatWindow').style.display='none';}
+function sendMsg(){
+  const box=document.getElementById('chatMessages');
+  const text=document.getElementById('chatText').value.trim();
+  if(!text) return;
+  box.innerHTML+=`<div><b>👤:</b> ${text}</div>`;
+  let reply = '';
+  if(/weather|मौसम|hava|mausam/i.test(text)) reply = "🌦️ " + t('weatherTitle') + ": सिंचाई/harvest से पहले बारिश का ध्यान रखें.";
+  else if(/seed|बीज|bija|beej/i.test(text)) reply = "🌱 "+ t('catSeeds') + ": प्रमाणित बीज लें; अंकुरण दर देखें.";
+  else if(/fert|खाद|urea|dap/i.test(text)) reply = "🧪 "+ t('catFerts') + ": लेबल अनुसार मात्रा दें; मृदा जांच करा लें.";
+  else if(/disease|रोग|leaf|पत्ता/i.test(text)) reply = "🧫 रोग पहचान के लिए नीचे 'AI Crop Disease Detector' में पत्ता फोटो अपलोड करें.";
+  else reply = "✅ आपके सवाल पर सलाह: फसल, मौसम और मिट्टी के अनुसार योजना बनाएं.";
+  box.innerHTML+=`<div><b>🤖:</b> ${reply}</div>`;
+  document.getElementById('chatText').value='';
+  box.scrollTop=box.scrollHeight;
+}
+
+/* ---------- Events & Init ---------- */
+document.getElementById('getWeatherBtn').onclick=getWeather;
+document.getElementById('getMarketBtn').onclick=getMarket;
+document.getElementById('showItemsBtn').onclick=showInputs;
+document.getElementById('recommendBtn').onclick=recommend;
+document.getElementById('analyzeBtn').onclick=analyzeImage;
+document.getElementById('leafFile').addEventListener('change', e=>{
+  const f=e.target.files[0];
+  if(f){ const r=new FileReader(); r.onload=ev=>{ document.getElementById('leafPreview').src=ev.target.result; }; r.readAsDataURL(f); }
+});
+
+(function init(){
+  if(!localStorage.getItem('farmer_lang')){
+    document.getElementById('languagePopup').style.display='flex';
+  }else{
+    document.getElementById('languagePopup').style.display='none';
+  }
+  applyLanguage();
+})();
+</script>
+</body>
+</html>
